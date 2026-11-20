@@ -11,6 +11,7 @@ Travel Route Simulator（旅の軌跡記録アプリ）
 - ネットワーク状態（Online / Offline Cache Mode）の表示、Sync（同期の演出）、Reset（全消去）ができる
 
 ## ③アプリのデプロイURL
+https://masahikoaoyagi.github.io/1114_JS_03_kadai/
 
 
 ## ④工夫した点・こだわった点
