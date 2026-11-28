@@ -247,7 +247,12 @@ async function fetchRoute(a, b, mode) {
             // 返ってくる座標は [経度, 緯度] なので、[緯度, 経度] に並べ替える
             path: route.geometry.coordinates.map(function (c) { return [c[1], c[0]]; }),
             km: (route.distance / 1000).toFixed(1),
-            minutes: Math.max(1, Math.round(route.duration / 60))
+            minutes: Math.max(1, Math.round(route.duration / 60)),
+            // waypoints：OSRM が「実際に使った出発点・到着点」（一番近い道路の上）と、
+            //            クリックした場所からその道路までの距離(m)。山の中だとこの距離が大きくなる
+            ends: data.waypoints.map(function (w) {
+                return { lat: w.location[1], lng: w.location[0], gap: w.distance };
+            })
         };
     } catch (error) {
         return null;   // オフライン等で失敗
@@ -298,9 +303,11 @@ async function makeCourse() {
 }
 
 // その場所が「登山が必要なスポット」なら、登山口の情報（trail）を返す。違えば null
+//   名前が同じ時だけでなく、山の近く（1km以内）をクリックした時も、その山として扱う
 function getTrail(point) {
     for (let i = 0; i < SPOTS.length; i++) {
-        if (SPOTS[i].name === point.name && SPOTS[i].trail) return SPOTS[i].trail;
+        if (!SPOTS[i].trail) continue;
+        if (SPOTS[i].name === point.name || distance(point, SPOTS[i]) < 1000) return SPOTS[i].trail;
     }
     return null;
 }
@@ -315,12 +322,13 @@ async function makeMoves(a, b) {
     // ① 出発地が山の上なら、まず登山口まで歩いて下りる（下りは登りの9割の時間）
     let from = a;
     if (trailA) {
-        moves.push(hikeMove("下山", trailA, Math.round(trailA.minutes * 0.9), [[a.lat, a.lng], [trailA.lat, trailA.lng]]));
+        moves.push(await hikeMove("下山", a, trailA, Math.round(trailA.minutes * 0.9), trailA.km));
         from = trailA;
     }
 
     // ② 道路での移動（目的地が山なら、その登山口まで）
     const to = trailB ? trailB : b;
+    let lastHike = null;   // 道路から山の中の目的地まで歩く区間（あれば最後に足す）
     if (distance(from, to) > 50) {
         const mode = distance(from, to) < 1500 ? "徒歩" : "車";   // 1.5km未満は徒歩、それ以上は車
         let move = await fetchRoute(from, to, mode);
@@ -328,23 +336,44 @@ async function makeMoves(a, b) {
             // 取得できなかった時は、直線距離から目安を計算（線は直線のまま）
             const km = distance(from, to) / 1000 * 1.3;
             move = { path: null, km: km.toFixed(1), minutes: Math.round(km / (mode === "徒歩" ? 4 : 30) * 60) };
+        } else if (mode === "車") {
+            // 道路から300m以上離れた場所（登録していない山の中など）は、
+            // 車は一番近い道路まで → そこから先は歩いて登る（下りる）として計算する
+            if (move.ends[0].gap > 300) moves.push(await trailWalk("下山", from, move.ends[0]));
+            if (move.ends[1].gap > 300) lastHike = await trailWalk("登山", move.ends[1], to);
         }
         move.mode = mode;
         move.goal = trailB ? trailB.name + "まで" : "";
         move.note = trailB && trailB.note ? trailB.note : "";
         moves.push(move);
     }
+    if (lastHike) moves.push(lastHike);
 
     // ③ 目的地が山なら、登山口から歩いて登る
     if (trailB) {
-        moves.push(hikeMove("登山", trailB, trailB.minutes, [[trailB.lat, trailB.lng], [b.lat, b.lng]]));
+        moves.push(await hikeMove("登山", trailB, b, trailB.minutes, trailB.km));
     }
     return moves;
 }
 
-// 登山・下山の移動データを作る（登山道は道路データに無いことが多いので、線は登山口と山を結ぶ点線にする）
-function hikeMove(mode, trail, minutes, path) {
-    return { mode: mode, minutes: minutes, km: trail.km, path: path, goal: "", note: "" };
+// 登山・下山の移動データを作る（時間と距離はガイドの目安）
+//   線は OSRM の徒歩ルート（登山道もある程度入っている）で引く。取れなければ点線の直線
+async function hikeMove(mode, from, to, minutes, km) {
+    const walk = await fetchRoute(from, to, "徒歩");
+    // 大きく遠回りする道しか見つからない時は、登山道が無いと考えて直線にする
+    const ok = walk !== null && Number(walk.km) < distance(from, to) / 1000 * 3;
+    return { mode: mode, minutes: minutes, km: km, path: ok ? walk.path : [[from.lat, from.lng], [to.lat, to.lng]], goal: "", note: "" };
+}
+
+// 登録していない山などで、道路の終わりから目的地まで歩く区間を作る
+//   山道は平地よりずっと遅いので「時速2km」で時間を見積もる
+async function trailWalk(mode, from, to) {
+    const walk = await fetchRoute(from, to, "徒歩");
+    const straightKm = distance(from, to) / 1000;
+    const ok = walk !== null && Number(walk.km) < straightKm * 3;
+    const km = ok ? Number(walk.km) : straightKm * 1.5;   // 道が分からない時は直線の1.5倍で目安
+    const path = ok ? walk.path : [[from.lat, from.lng], [to.lat, to.lng]];
+    return { mode: mode, minutes: Math.round(km / 2 * 60), km: km.toFixed(1), path: path, goal: "", note: "" };
 }
 
 
@@ -388,8 +417,10 @@ function render() {
     points.forEach(function (p) {
         const li = document.createElement("li");
         li.className = "card";
-        // 画面には名前だけ表示（時刻・緯度経度は localStorage のデータには保存されている）
-        li.textContent = p.name;
+        li.innerHTML = `
+            <p class="card-name">${p.name}</p>
+            <p class="card-time">${formatTime(p.timestamp)}</p>
+            <p class="card-latlng">${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}</p>`;
         li.addEventListener("click", function () { map.flyTo([p.lat, p.lng], 15); });
         timeline.appendChild(li);
     });
@@ -426,7 +457,16 @@ function formatDuration(minutes) {
 }
 
 
-// ----- 画面上部に3秒だけお知らせを出す -----
+// ----- 時刻の表示形式・お知らせ -----
+// タイムスタンプ → "HH:MM:SS"（padStart(2, "0")：2桁になるよう先頭に0を足す）
+function formatTime(timestamp) {
+    const d = new Date(timestamp);
+    return String(d.getHours()).padStart(2, "0") + ":" +
+        String(d.getMinutes()).padStart(2, "0") + ":" +
+        String(d.getSeconds()).padStart(2, "0");
+}
+
+// 画面上部に3秒だけお知らせを出す
 function showToast(message) {
     toast.textContent = message;
     toast.classList.add("show");

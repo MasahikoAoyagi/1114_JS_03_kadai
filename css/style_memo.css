@@ -10,6 +10,12 @@
     box-sizing: border-box;
 }
 
+/* 下のコントローラーの高さ（目的地カード1段ぶんに合わせる）。
+   地図の著作権表示・右側スケジュールの位置もこの値を使う */
+:root {
+    --controller-h: 220px;
+}
+
 body {
     font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif;
     font-size: 16px;
@@ -93,7 +99,7 @@ body {
 
 /* Leafletの右下の著作権表示などを、下のコントローラーより上に出す */
 .leaflet-bottom {
-    bottom: 33vh;
+    bottom: var(--controller-h);
 }
 
 /* ----- 観光スポット（色つきの丸 ＋ 名前ラベル） ----- */
@@ -173,7 +179,7 @@ body {
 .schedule {
     top: 16px;
     right: 16px;
-    bottom: calc(33vh + 16px);  /* calc：計算式。下のコントローラーに重ならない高さにする */
+    bottom: calc(var(--controller-h) + 16px);  /* calc：計算式。下のコントローラーに重ならない高さにする */
     width: 340px;
     border-radius: 12px;
     border: 1px solid #e5e7eb;
@@ -236,12 +242,12 @@ body {
 }
 
 
-/* ===== ④ 画面下部 1/3：コントローラー ===== */
+/* ===== ④ 画面下部：コントローラー ===== */
 .controller {
     left: 0;
     right: 0;
     bottom: 0;
-    height: 33vh;               /* vh = 画面の高さに対する%。33vh で約1/3 */
+    height: var(--controller-h);  /* var()：上の :root で決めた値を使う */
     border-top: 1px solid #e5e7eb;
     display: flex;
     flex-direction: column;
@@ -264,25 +270,34 @@ body {
 .timeline {
     display: flex;
     gap: 12px;
-    flex-wrap: wrap;            /* 入りきらない時は次の行へ折り返す */
-    align-content: flex-start;  /* 折り返した行を上に詰める */
-    overflow-y: auto;           /* 縦にはみ出したらスクロール */
+    overflow-x: auto;
     flex: 1;                    /* コントローラーの残りの高さを使う */
+    padding-bottom: 8px;
 }
 
-/* 目的地のカード（場所の名前だけ） */
 .card {
-    padding: 8px 16px;
+    flex-shrink: 0;             /* カードが縮まないようにする */
+    align-self: flex-start;     /* カードの高さを中身に合わせる */
+    width: 210px;
+    padding: 12px;
     background-color: #fff;
-    border: 1px solid #d1d5db;
-    border-radius: 999px;       /* 大きな値で、横長の丸（ピル型）にする */
-    font-weight: bold;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
     cursor: pointer;
 }
 
 .card:hover {
     border-color: #15803d;
-    color: #15803d;
+}
+
+.card-name {
+    font-weight: bold;
+}
+
+.card-time,
+.card-latlng {
+    font-size: 13px;
+    color: #6b7280;
 }
 
 
@@ -337,6 +352,11 @@ body {
 
 /* ===== スマホ（画面幅768px以下） ===== */
 @media screen and (max-width: 768px) {
+    /* スマホはボタンが説明文の下に回るので、そのぶん高くする */
+    :root {
+        --controller-h: 300px;
+    }
+
     .controller-head {
         flex-direction: column;
         align-items: flex-start;
