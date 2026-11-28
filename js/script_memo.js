@@ -11,24 +11,23 @@ const COURSE_KEY = "travelCourse";    // 【localStorage】作成したコース
 const YAKUSHIMA_CENTER = [30.345, 130.53];                    // 屋久島の中心 [緯度, 経度]
 const YAKUSHIMA_BOUNDS = [[30.20, 130.33], [30.50, 130.73]];  // 屋久島を囲む四角 [[南西], [北東]]
 
-// 屋久島の主な名所（クリックした場所が近ければ、この名前で記録する）※座標はデモ用の目安
+// 屋久島の主な名所（地図上に灰色の丸で表示。名前を調べられなかった時の予備にも使う）
 const SPOTS = [
     { name: "屋久島空港", lat: 30.3856, lng: 130.6590 },
     { name: "宮之浦港", lat: 30.4277, lng: 130.5703 },
     { name: "安房港", lat: 30.3109, lng: 130.6538 },
+    { name: "屋久島大社", lat: 30.4153, lng: 130.5903 },
     { name: "白谷雲水峡", lat: 30.3766, lng: 130.5891 },
     { name: "縄文杉", lat: 30.3586, lng: 130.5317 },
     { name: "宮之浦岳", lat: 30.3358, lng: 130.5047 },
     { name: "ヤクスギランド", lat: 30.3043, lng: 130.5786 },
     { name: "紀元杉", lat: 30.3123, lng: 130.5528 },
-    { name: "屋久杉自然館", lat: 30.3021, lng: 130.6145 },
     { name: "千尋の滝", lat: 30.2557, lng: 130.5813 },
     { name: "平内海中温泉", lat: 30.2390, lng: 130.5543 },
     { name: "大川の滝", lat: 30.2733, lng: 130.4285 },
     { name: "西部林道", lat: 30.3315, lng: 130.3940 },
     { name: "永田いなか浜", lat: 30.4026, lng: 130.4342 },
-    { name: "屋久島灯台", lat: 30.4370, lng: 130.4180 },
-    { name: "志戸子ガジュマル園", lat: 30.4383, lng: 130.5197 }
+    { name: "屋久島灯台", lat: 30.4370, lng: 130.4180 }
 ];
 
 
@@ -38,7 +37,7 @@ const SPOTS = [
 let points = [];
 let course = [];
 let markers = [];       // 地図上のピン
-let routeLine = null;   // ルートの線
+let routeLines = [];    // ルートの線（区間ごとに1本ずつ）
 let storageOK = true;   // localStorage が使えるかどうか
 
 
@@ -50,18 +49,29 @@ const pointCount = document.getElementById("point-count");
 const schedule = document.getElementById("schedule");
 const scheduleList = document.getElementById("schedule-list");
 const scheduleTotal = document.getElementById("schedule-total");
+const doneBtn = document.getElementById("done-btn");
 const toast = document.getElementById("toast");
 
 
 // ----- 4. 地図の準備（Leaflet） -----
-// 最初は世界全体を表示しておく（地球儀の後ろに隠れている）
-const map = L.map("map").setView([25, 135], 3);
+const map = L.map("map").setView([25, 135], 3);   // 最初は世界全体（地球儀の後ろに隠れている）
 
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: "&copy; OpenStreetMap contributors"
+// 【地理院タイル】国土地理院が無料で公開している日本の地図。APIキー不要で、日本の地名・道が詳しい
+const gsiMap = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
+    attribution: "<a href='https://maps.gsi.go.jp/development/ichiran.html'>地理院タイル</a>",
+    maxZoom: 18
 }).addTo(map);
 
-// 名所を灰色の小さな丸で表示。マウスを乗せると名前が出る（bindTooltip）
+// 【OpenStreetMap】世界中の人が作っているオープンな地図。右上のボタンで切り替えられる
+const osmMap = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap contributors",
+    maxZoom: 19
+});
+
+// 地図の切り替えボタン（右上）
+L.control.layers({ "地理院地図": gsiMap, "OpenStreetMap": osmMap }).addTo(map);
+
+// 名所を灰色の小さな丸で表示。マウスを乗せると名前が出る
 for (let i = 0; i < SPOTS.length; i++) {
     L.circleMarker([SPOTS[i].lat, SPOTS[i].lng], {
         radius: 6, color: "#6b7280", weight: 2, fillColor: "#fff", fillOpacity: 1
@@ -78,7 +88,7 @@ function save() {
     try {
         // localStorage は「文字列」しか保存できないので、JSON.stringify で配列を文字列に変換する
         localStorage.setItem(STORAGE_KEY, JSON.stringify(points));   // ★保存
-        localStorage.setItem(COURSE_KEY, JSON.stringify(course));    // ★保存
+        localStorage.setItem(COURSE_KEY, JSON.stringify(course));    // ★保存（道路のルートも一緒に）
         console.log("【localStorage】保存しました", points, course);
     } catch (error) {
         storageOK = false;
@@ -99,81 +109,125 @@ function load(key) {
 
 
 // ======================================================================
-// 6. 目的地を追加する
+// 6. 目的地を追加して、場所の名前を調べる
 // ======================================================================
 function addPoint(latlng) {
-    const spot = findSpot(latlng);   // 近くに名所があるか探す
-    const now = Date.now();          // 今の時刻（ミリ秒）。毎回ちがう数字なので ID にも使う
-
-    points.push({
+    const now = Date.now();   // 今の時刻（ミリ秒）。毎回ちがう数字なので ID にも使う
+    const point = {
         id: now,
-        lat: spot ? spot.lat : latlng.lat,    // 名所なら名所の座標にそろえる
-        lng: spot ? spot.lng : latlng.lng,
+        lat: latlng.lat,
+        lng: latlng.lng,
         timestamp: now,
-        name: spot ? spot.name : "Point " + (points.length + 1)
-    });
-
+        name: "Point " + (points.length + 1)   // まずは仮の名前
+    };
+    points.push(point);
     course = [];   // 目的地が変わったので、作ったコースはいったんリセット
     save();        // 【localStorage】変更したら、すぐ保存！
     render();
+
+    findPlaceName(point);   // 本当の名前を調べて、わかったら書き換える
 }
 
-// クリックした場所から 1km 以内で一番近い名所を返す（無ければ null）
-function findSpot(latlng) {
-    let best = null;
-    let bestDistance = 1000;   // 1000m = 1km
-    for (let i = 0; i < SPOTS.length; i++) {
-        const d = map.distance(latlng, [SPOTS[i].lat, SPOTS[i].lng]);   // 2点間の距離(m)
-        if (d < bestDistance) {
-            best = SPOTS[i];
-            bestDistance = d;
+// 【API とは？】他のサービスの機能を、URLにアクセスするだけで使わせてもらう仕組み。
+// 【Nominatim（ノミナティム）】OpenStreetMap の無料サービス。緯度経度を送ると「そこにある場所の名前」を返してくれる
+//   ※1秒に1回までのルール。クリックごとに1回だけ使うので問題なし
+// 【async / await】ネットの返事を待つ間も画面を固めずに、返事が来てから続きを実行するための書き方
+async function findPlaceName(point) {
+    let name = "";
+    try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=ja&lat=${point.lat}&lon=${point.lng}`;
+        const response = await fetch(url);   // fetch：URLにアクセスして返事をもらう
+        const data = await response.json();  // 返事（JSON文字列）をオブジェクトに変換
+        // 「町」や「道路」の名前は目的地らしくないので使わない
+        if (data.name && data.category !== "boundary" && data.category !== "highway" && data.category !== "place") {
+            name = data.name;
+        }
+    } catch (error) {
+        console.warn("名前を調べられませんでした（オフライン等）", error);
+    }
+
+    // 見つからなければ、近く（500m以内）の名所の名前を使う
+    if (name === "") {
+        for (let i = 0; i < SPOTS.length; i++) {
+            if (map.distance([point.lat, point.lng], [SPOTS[i].lat, SPOTS[i].lng]) < 500) {
+                name = SPOTS[i].name;
+            }
         }
     }
-    return best;
+
+    if (name !== "") {
+        point.name = name;
+        save();   // 【localStorage】名前が変わったので保存し直す
+        render();
+    }
 }
 
 
 // ======================================================================
-// 7. 完了ボタン：最短でめぐるコースを作る
+// 7. 完了ボタン：最短でめぐるコースを作り、実際の道でルートを引く
 // ======================================================================
-// 2地点間の距離（メートル）
+// 2地点間の直線距離（メートル）
 function distance(a, b) {
     return map.distance([a.lat, a.lng], [b.lat, b.lng]);
 }
 
-function makeCourse() {
-    // 【考え方】最初の目的地から出発し、「まだ行っていない中で一番近い場所」へ順に進む
+// 【OSRM】道路データから最短ルートを計算してくれる無料のルート検索サービス
+//   徒歩なら歩道、車なら車道を通る、実際の最短ルート（座標の並び）・距離・時間を返してくれる
+async function fetchRoute(a, b, mode) {
+    const profile = mode === "徒歩" ? "routed-foot/route/v1/foot" : "routed-car/route/v1/driving";
+    // OSRM は「経度,緯度」の順番で書くルール（Leafletと逆なので注意）
+    const url = `https://routing.openstreetmap.de/${profile}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`;
+    try {
+        const response = await fetch(url);
+        const data = await response.json();
+        if (data.code !== "Ok") return null;
+        const route = data.routes[0];
+        return {
+            // 返ってくる座標は [経度, 緯度] なので、[緯度, 経度] に並べ替える
+            path: route.geometry.coordinates.map(function (c) { return [c[1], c[0]]; }),
+            km: (route.distance / 1000).toFixed(1),
+            minutes: Math.max(1, Math.round(route.duration / 60))
+        };
+    } catch (error) {
+        return null;   // オフライン等で失敗
+    }
+}
+
+async function makeCourse() {
+    // ① 順番を決める：「今いる場所から、まだ行っていない一番近い場所へ進む」をくり返す
     const rest = points.slice();     // slice()：配列のコピーを作る（元の points は変えない）
     const order = [rest.shift()];    // shift()：配列の先頭を取り出す → 出発地
-
     while (rest.length > 0) {
-        const last = order[order.length - 1];   // 今いる場所
+        const last = order[order.length - 1];
         let nearest = 0;
         for (let i = 1; i < rest.length; i++) {
-            if (distance(last, rest[i]) < distance(last, rest[nearest])) {
-                nearest = i;
-            }
+            if (distance(last, rest[i]) < distance(last, rest[nearest])) nearest = i;
         }
         order.push(rest.splice(nearest, 1)[0]);   // splice()：配列から1件取り出す
     }
 
-    // 移動手段と所要時間を決めて、スケジュールを作る（9:00出発・各地で60分滞在）
+    // ② 区間ごとに移動手段を決めて、実際の道のルートを取得（9:00出発・各地で60分滞在）
     let clock = 9 * 60;   // 時刻を「0時からの分」で数える（9:00 = 540分）
-    course = [];
+    const newCourse = [];
     for (let i = 0; i < order.length; i++) {
         let move = null;
         if (i > 0) {
-            // 道は曲がっているので、直線距離の1.3倍を道のりの目安にする
-            const km = distance(order[i - 1], order[i]) / 1000 * 1.3;
-            const mode = km < 2 ? "徒歩" : "車";          // 2km未満は徒歩、それ以上は車
-            const speed = mode === "徒歩" ? 4 : 30;        // 時速（km）
-            const minutes = Math.max(5, Math.round(km / speed * 60));
-            move = { mode: mode, minutes: minutes, km: km.toFixed(1) };
-            clock = clock + minutes;
+            const a = order[i - 1];
+            const b = order[i];
+            const mode = distance(a, b) < 1500 ? "徒歩" : "車";   // 1.5km未満は徒歩、それ以上は車
+            move = await fetchRoute(a, b, mode);
+            if (move === null) {
+                // 取得できなかった時は、直線距離から目安を計算（線は直線のまま）
+                const km = distance(a, b) / 1000 * 1.3;
+                move = { path: null, km: km.toFixed(1), minutes: Math.round(km / (mode === "徒歩" ? 4 : 30) * 60) };
+            }
+            move.mode = mode;
+            clock = clock + move.minutes;
         }
-        course.push({ name: order[i].name, lat: order[i].lat, lng: order[i].lng, arrive: clock, move: move });
+        newCourse.push({ name: order[i].name, lat: order[i].lat, lng: order[i].lng, arrive: clock, move: move });
         clock = clock + 60;   // 滞在時間
     }
+    course = newCourse;
 }
 
 
@@ -181,8 +235,7 @@ function makeCourse() {
 // 8. 画面を描く（データ → 画面。追加・復元・リセットのどれもこれを呼ぶだけ）
 // ======================================================================
 function render() {
-    // コースがあればコース順、なければクリック順で表示する
-    const list = course.length > 0 ? course : points;
+    const list = course.length > 0 ? course : points;   // コースがあればコース順で表示
 
     // --- ピン ---
     for (let i = 0; i < markers.length; i++) map.removeLayer(markers[i]);
@@ -192,15 +245,18 @@ function render() {
         markers.push(L.marker([list[i].lat, list[i].lng], { icon: icon }).bindPopup(list[i].name).addTo(map));
     }
 
-    // --- 線（コース作成前は灰色の点線、作成後は緑の実線） ---
-    if (routeLine !== null) map.removeLayer(routeLine);
-    routeLine = null;
-    if (list.length >= 2) {
-        const latlngs = list.map(function (p) { return [p.lat, p.lng]; });
-        const style = course.length > 0
-            ? { color: "#15803d", weight: 5 }
-            : { color: "#6b7280", weight: 3, dashArray: "6 8" };
-        routeLine = L.polyline(latlngs, style).addTo(map);
+    // --- 線（選択中は灰色の点線の直線、完了後は実際の道に沿った線：徒歩は青、車は緑） ---
+    for (let i = 0; i < routeLines.length; i++) map.removeLayer(routeLines[i]);
+    routeLines = [];
+    for (let i = 1; i < list.length; i++) {
+        const move = list[i].move;
+        let path = [[list[i - 1].lat, list[i - 1].lng], [list[i].lat, list[i].lng]];
+        let style = { color: "#6b7280", weight: 3, dashArray: "6 8" };
+        if (move) {
+            if (move.path) path = move.path;
+            style = { color: move.mode === "徒歩" ? "#2563eb" : "#15803d", weight: 5 };
+        }
+        routeLines.push(L.polyline(path, style).addTo(map));
     }
 
     // --- タイムライン（下のコントローラー） ---
@@ -214,10 +270,7 @@ function render() {
             <p class="card-name">${p.name}</p>
             <p class="card-time">${formatTime(p.timestamp)}</p>
             <p class="card-latlng">${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}</p>`;
-        // カードをクリックすると、その場所へ地図がなめらかに移動する
-        li.addEventListener("click", function () {
-            map.flyTo([p.lat, p.lng], 14);
-        });
+        li.addEventListener("click", function () { map.flyTo([p.lat, p.lng], 15); });
         timeline.appendChild(li);
     });
 
@@ -228,7 +281,7 @@ function render() {
     course.forEach(function (c, i) {
         if (c.move) {
             moveTotal = moveTotal + c.move.minutes;
-            scheduleList.innerHTML += `<li class="move">↓ ${c.move.mode} 約${c.move.minutes}分（${c.move.km}km）</li>`;
+            scheduleList.innerHTML += `<li class="move ${c.move.mode === "徒歩" ? "walk" : ""}">↓ ${c.move.mode} 約${c.move.minutes}分（${c.move.km}km）</li>`;
         }
         scheduleList.innerHTML += `
             <li class="stop">
@@ -240,7 +293,7 @@ function render() {
 }
 
 
-// ----- 時刻の表示形式 -----
+// ----- 時刻の表示形式・お知らせ -----
 // タイムスタンプ → "HH:MM:SS"（padStart(2, "0")：2桁になるよう先頭に0を足す）
 function formatTime(timestamp) {
     const d = new Date(timestamp);
@@ -254,7 +307,6 @@ function formatClock(minutes) {
     return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
 }
 
-// 画面上部に3秒だけお知らせを出す
 function showToast(message) {
     toast.textContent = message;
     toast.classList.add("show");
@@ -270,10 +322,8 @@ function showToast(message) {
 intro.addEventListener("click", function () {
     intro.classList.add("fade");
     setTimeout(function () { intro.classList.add("hidden"); }, 800);
-
     map.flyTo(YAKUSHIMA_CENTER, 11, { duration: 3 });   // 3秒かけて飛んでいく
-    // 到着したら(moveend)、屋久島の外へは動かせない・縮小しすぎないようにする
-    map.once("moveend", function () {
+    map.once("moveend", function () {                    // 到着したら、屋久島の外へ出られなくする
         map.setMaxBounds(YAKUSHIMA_BOUNDS);
         map.setMinZoom(10);
     });
@@ -284,16 +334,20 @@ map.on("click", function (e) {
     addPoint(e.latlng);
 });
 
-// 完了ボタン → コースを作って表示
-document.getElementById("done-btn").addEventListener("click", function () {
+// 完了ボタン → コースを作って表示（ルートの取得に数秒かかる）
+doneBtn.addEventListener("click", async function () {
     if (points.length < 2) {
         showToast("目的地を2か所以上選んでください");
         return;
     }
-    makeCourse();
-    save();   // 【localStorage】作ったコースも保存！（再読み込みしても残る）
+    doneBtn.disabled = true;
+    doneBtn.textContent = "ルートを計算中…";
+    await makeCourse();   // ルートの取得が全部終わるまで待つ
+    save();               // 【localStorage】作ったコース（道のルート付き）も保存！
     render();
-    map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });   // コース全体が見えるように
+    map.fitBounds(L.featureGroup(routeLines).getBounds(), { padding: [40, 40] });   // コース全体が見えるように
+    doneBtn.disabled = false;
+    doneBtn.textContent = "完了（コースを作成）";
 });
 
 // やり直しボタン → すべて消す

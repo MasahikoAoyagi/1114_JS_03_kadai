@@ -171,7 +171,11 @@ body {
 .move {
     padding: 6px 12px 6px 24px;
     font-size: 14px;
-    color: #15803d;
+    color: #15803d;     /* 車は緑 */
+}
+
+.move.walk {
+    color: #2563eb;     /* 徒歩は青（地図の線の色とそろえる） */
 }
 
 
