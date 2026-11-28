@@ -4,177 +4,71 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Travel Route Simulator</title>
+    <title>Yakushima Route Planner</title>
 
     <!--
         【CDN（シーディーエヌ）とは？】
-        Content Delivery Network の略。ライブラリのファイルを自分のフォルダに保存しなくても、
-        インターネット上のURLから直接読み込める仕組み。
-        jQueryを js/ フォルダに置いて読み込んでいたのと同じことを、URLで行っているイメージ。
-
-        【Leaflet.js（リーフレット）とは？】
-        Webページに「地図」を表示するための無料ライブラリ。
-        地図の表示・ズーム・ピン（マーカー）・線などを簡単に扱える。
-        Leafletは「CSS（見た目）」と「JS（機能）」の2つをセットで読み込む必要がある。
+        ライブラリを自分のフォルダに保存しなくても、インターネット上のURLから直接読み込める仕組み。
+        【Leaflet.js とは？】
+        Webページに地図を表示するための無料ライブラリ。CSS（見た目）と JS（機能）をセットで読み込む。
     -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 
-    <!--
-        【Google Fonts】
-        Webフォントを URL で読み込む仕組み（これもCDNの一種）。
-        Inter（英数字）＋ Noto Sans JP（日本語）は、実際のWebサービスでもよく使われる読みやすい組み合わせ。
-        preconnect は「先にサーバーと接続しておいて」という指示で、表示を少し速くするためのもの。
-    -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
-
-    <!-- reset.cssを読み込んでから、自分のcssファイルに進む！（ブラウザのデフォルトcssを消す） -->
+    <!-- reset.css → 自分のcss の順に読み込む -->
     <link rel="stylesheet" href="css/reset.css">
     <link rel="stylesheet" href="css/style_memo.css">
 
-    <!-- Leaflet本体のJS。script_memo.js より「先に」読み込む必要がある（L という命令を使うため） -->
+    <!-- Leaflet本体 → 自分のJS の順に読み込む（自分のJSの中で Leaflet の L を使うため） -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
-    <!-- 自分のJS。defer があるので head に書いても、HTMLを読み終わってから実行される -->
     <script src="js/script_memo.js" defer></script>
 </head>
 
 <body>
 
-    <!-- アプリ全体。display:flex で「左：地図」「右：パネル」に横並びにする -->
-    <div class="app">
-
-        <!-- ===== 左側：地図エリア ===== -->
-        <div class="map-area">
-            <!-- Leafletが、この id="map" の div の中に地図を描いてくれる -->
-            <div id="map" class="map"></div>
-
-            <!-- 地図の上に重ねて表示する操作ヒント -->
-            <p class="map-hint">渋谷区エリア ・ クリックで地点を追加</p>
-        </div>
-
-        <!-- ===== 右側：コントロール＆タイムライン ===== -->
-        <!-- aside：メインに対する「補助的な領域（サイドバー）」を表すタグ -->
-        <aside class="panel">
-
-            <!-- ヘッダー部 -->
-            <header class="panel-header">
-                <div class="brand">
-                    <!--
-                        【SVG（エスブイジー）とは？】
-                        線や図形を「座標」で描く画像形式。HTMLの中に直接書ける。
-                        拡大してもぼやけず、CSSで色を変えられるので、アイコンによく使われる。
-                        絵文字は端末によって見た目が変わるため、プロのサイトではSVGアイコンを使うのが一般的。
-                    -->
-                    <svg class="brand-logo" viewBox="0 0 24 24" aria-hidden="true">
-                        <circle cx="6" cy="18" r="2.5" />
-                        <circle cx="18" cy="6" r="2.5" />
-                        <path d="M6 15.5V12a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3" fill="none" stroke-width="2" stroke-dasharray="2 2.5" />
-                    </svg>
-                    <div>
-                        <h1 class="brand-title">Travel Route</h1>
-                        <p class="brand-sub">Simulator</p>
-                    </div>
-                </div>
-
-                <!-- ネットワーク状態バッジ（JSで Online / Offline Cache Mode を切り替える） -->
-                <span id="network-badge" class="badge badge-online">
-                    <span class="badge-dot"></span>
-                    <span id="network-text">Online</span>
-                </span>
-            </header>
-
-            <!-- ボタン群 -->
-            <!-- button：クリックできるボタンを表すタグ。type="button" はフォーム送信をしない普通のボタンという意味 -->
-            <div class="actions">
-                <button id="sync-btn" class="btn btn-primary" type="button">
-                    <!-- 同期アイコン（ローディング中はCSSで回転する） -->
-                    <svg class="icon icon-sync" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2" />
-                        <path d="M18.5 2v4h-4M5.5 22v-4h4" />
-                    </svg>
-                    <span class="btn-text">
-                        <span class="btn-label">Sync</span>
-                        <span class="btn-sub">サーバーに同期</span>
-                    </span>
-                </button>
-                <button id="reset-btn" class="btn btn-secondary" type="button">
-                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
-                    </svg>
-                    <span class="btn-text">
-                        <span class="btn-label">Reset</span>
-                        <span class="btn-sub">記録をすべて消去</span>
-                    </span>
-                </button>
-            </div>
-
-            <!-- 統計（地点数・総移動距離・最終保存時刻） -->
-            <dl class="stats">
-                <div class="stat">
-                    <dt class="stat-label">Points</dt>
-                    <dd id="point-count" class="stat-num">0</dd>
-                </div>
-                <div class="stat">
-                    <dt class="stat-label">Distance</dt>
-                    <dd class="stat-num"><span id="total-distance">0.0</span><small> km</small></dd>
-                </div>
-                <div class="stat">
-                    <dt class="stat-label">Last saved</dt>
-                    <dd id="last-saved" class="stat-num">--:--:--</dd>
-                </div>
-            </dl>
-
-            <!-- タイムライン部（スクロール可能） -->
-            <section class="timeline-wrap">
-                <div class="section-head">
-                    <h2 class="section-title">Timeline</h2>
-                    <span class="section-note">localStorage: travelPoints</span>
-                </div>
-
-                <!-- データが1件もない時に表示する案内 -->
-                <div id="empty-state" class="empty-state">
-                    <svg class="empty-icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" />
-                        <circle cx="12" cy="9.5" r="2.5" />
-                    </svg>
-                    <p class="empty-title">まだ記録がありません</p>
-                    <p class="empty-text">次の3ステップで旅のルートを記録できます</p>
-
-                    <!-- 使い方ガイド（記録が0件の時だけ表示され、空白を埋める役割もある） -->
-                    <ol class="steps">
-                        <li class="step">
-                            <span class="step-num">1</span>
-                            <div>
-                                <p class="step-title">地図をクリック</p>
-                                <p class="step-text">渋谷区内のクリックした場所が「Point 1」として記録されます</p>
-                            </div>
-                        </li>
-                        <li class="step">
-                            <span class="step-num">2</span>
-                            <div>
-                                <p class="step-title">ルートを確認</p>
-                                <p class="step-text">2地点以上になると、移動ルートが線で結ばれます</p>
-                            </div>
-                        </li>
-                        <li class="step">
-                            <span class="step-num">3</span>
-                            <div>
-                                <p class="step-title">再読み込みしても残る</p>
-                                <p class="step-text">データはブラウザ（localStorage）に自動で保存されます</p>
-                            </div>
-                        </li>
-                    </ol>
-                </div>
-
-                <!-- ここにJSでタイムラインカード（li）が追加される -->
-                <!-- ol：番号付きリスト。地点には「順番」があるので ul ではなく ol を使う -->
-                <ol id="timeline" class="timeline"></ol>
-            </section>
-        </aside>
+    <!-- ===== ① オープニング：回転する地球儀（クリックで屋久島へ） ===== -->
+    <div id="intro" class="intro">
+        <!-- この div が丸い地球儀になる（CSSで世界地図を横に流して、回転しているように見せる） -->
+        <div class="globe"></div>
+        <h1 class="intro-title">Yakushima Route Planner</h1>
+        <p class="intro-text">地球をクリックして屋久島へ</p>
     </div>
 
-    <!-- トースト通知（画面下にスッと出てくるメッセージ）。JSで文字と表示を切り替える -->
+    <!-- ===== ② 全画面の地図（Leafletがここに地図を描く） ===== -->
+    <div id="map"></div>
+
+    <!-- ===== ③ 右側：スケジュール（完了ボタンを押すと表示される） ===== -->
+    <aside id="schedule" class="schedule hidden">
+        <h2 class="panel-title">おすすめコース</h2>
+        <p id="schedule-total" class="schedule-total"></p>
+
+        <!-- ここにJSでスケジュールの行（li）が入る -->
+        <ol id="schedule-list" class="schedule-list"></ol>
+
+        <!-- 共有ボタン（Googleカレンダー連携は今後実装予定。今回はボタンのみ） -->
+        <button id="share-btn" class="btn btn-share" type="button">Googleカレンダーに共有</button>
+    </aside>
+
+    <!-- ===== ④ 画面下部 1/3：コントローラー ===== -->
+    <section class="controller">
+        <div class="controller-head">
+            <div>
+                <h2 class="panel-title">目的地リスト（<span id="point-count">0</span>件）</h2>
+                <p class="help">地図をクリックして目的地を追加。灰色の丸は屋久島の名所です。</p>
+            </div>
+            <div class="buttons">
+                <button id="done-btn" class="btn btn-main" type="button">完了（コースを作成）</button>
+                <button id="reset-btn" class="btn btn-sub" type="button">やり直し</button>
+            </div>
+        </div>
+
+        <!-- 目的地が0件の時の案内 -->
+        <p id="empty" class="empty">まだ目的地がありません。行きたい場所を地図でクリックしてください。</p>
+
+        <!-- ここにJSでタイムラインのカード（li）が横に並ぶ -->
+        <ol id="timeline" class="timeline"></ol>
+    </section>
+
+    <!-- 小さなお知らせ（トースト）。JSで文字を入れて表示する -->
     <div id="toast" class="toast"></div>
 
 </body>

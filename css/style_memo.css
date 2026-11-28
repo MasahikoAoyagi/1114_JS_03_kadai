@@ -1,707 +1,296 @@
 @charset "utf-8";
 
 /* ======================================================================
-   Travel Route Simulator - style_memo.css
-
-   デザイン方針（プロ仕様に見せるためのルール）
-   - 色は「白・グレー・黒」が基本。アクセントカラーは1色だけに絞る
-   - 影（shadow）よりも、細い線（border）で区切る
-   - 文字サイズ・余白の種類を少なくして、そろえる（4の倍数：4, 8, 12, 16, 24px）
-   - 絵文字は使わず、SVGアイコンを使う
+   Yakushima Route Planner - style_memo.css
+   シンプル重視：白・グレー・黒 ＋ アクセントカラー（緑）1色
    ====================================================================== */
 
-
-/* ----------------------------------------------------------------------
-   【CSS変数（カスタムプロパティ）とは？】
-   :root（＝html全体）に「--名前: 値;」で色などを登録しておき、
-   使う場所では var(--名前) と書くだけで呼び出せる仕組み。
-   なぜ必要？ → 同じ色を何十か所にも書くと、色を変えたい時に全部直す必要がある。
-   変数にしておけば、ここ1か所を書き換えるだけでアプリ全体の色が変わる！
-   ---------------------------------------------------------------------- */
-:root {
-    /* 文字・背景 */
-    --ink: #111827;         /* メインの文字色（真っ黒より少し柔らかい黒） */
-    --ink-2: #4b5563;       /* サブの文字色 */
-    --ink-3: #9ca3af;       /* 補足・ラベルの文字色 */
-    --bg: #ffffff;          /* パネルの背景 */
-    --bg-2: #f9fafb;        /* 少しだけグレーの背景 */
-    --line: #e5e7eb;        /* 区切り線 */
-
-    /* アクセントカラーは1色だけ（ルートの線・番号・選択中など） */
-    --accent: #e11d48;
-    --accent-soft: #fff1f2;
-
-    /* 状態の色 */
-    --online: #16a34a;
-    --offline: #ea580c;
-
-    --radius: 10px;
-    --font: "Inter", "Noto Sans JP", sans-serif;
-}
-
-
-/* ----------------------------------------------------------------------
-   【box-sizing: border-box】
-   width に padding と border を「含めて」計算する設定。
-   なぜ必要？ → これが無いと width:100% + padding で横にはみ出してしまうため。
-   ---------------------------------------------------------------------- */
+/* width に padding と border を含めて計算する（はみ出し防止） */
 * {
     box-sizing: border-box;
 }
 
-/* html と body の高さを画面いっぱい(100%)にする。地図を全画面表示するために必要 */
-html,
 body {
-    height: 100%;
-}
-
-body {
-    font-family: var(--font);
+    font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif;
     font-size: 16px;
-    color: var(--ink);
-    background-color: var(--bg);
+    color: #1f2937;
     line-height: 1.5;
-    /* 文字のギザギザを減らして、なめらかに見せる（Mac向けの設定） */
-    -webkit-font-smoothing: antialiased;
-}
-
-
-/* ======================================================================
-   全体レイアウト：左右分割（Flexbox）
-   ====================================================================== */
-.app {
-    display: flex;          /* 子要素（地図とパネル）を横並びにする！ */
-    height: 100vh;          /* vh = 画面の高さに対する%。100vh で画面の高さぴったり */
-    overflow: hidden;       /* はみ出た部分を隠す（ページ全体がスクロールしないように） */
-}
-
-/* 左：地図エリア（パネルの残りの幅を全部使う） */
-.map-area {
-    flex: 1;
-    min-width: 0;           /* flexの中で縮めるための「おまじない」 */
-    /* 【position: relative】
-       子要素の .map-hint を position:absolute で「この箱の中の好きな位置」に置くための基準になる */
-    position: relative;
-}
-
-.map {
-    width: 100%;
-    height: 100%;
-    z-index: 0;
-}
-
-/* 右：パネル */
-.panel {
-    /* 【clamp(最小, 理想, 最大)】
-       「理想は画面幅の44%。ただし 400px より小さく・600px より大きくはしない」という指定。
-       なぜ必要？ → % だけだと大きな画面で地図が巨大に、小さな画面でパネルが窮屈になるため。
-       これで地図とパネルのバランスが、どの画面サイズでも崩れにくくなる。 */
-    width: clamp(400px, 44vw, 600px);
-    flex-shrink: 0;         /* 地図に押されてパネルが縮まないように */
-    display: flex;
-    flex-direction: column; /* 中身を「縦」に並べる（flexは横並びが基本なので変更） */
-    background-color: var(--bg);
-    border-left: 1px solid var(--line);
-}
-
-
-/* ----- 地図の上の操作ヒント ----- */
-.map-hint {
-    /* 【position: absolute】親（.map-area）の左上を基準に、top / left で位置を決める */
-    position: absolute;
-    top: 16px;
-    left: 16px;
-    z-index: 500;           /* Leafletの地図より手前に表示する */
-    padding: 8px 12px;
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--ink-2);
-    background-color: rgba(255, 255, 255, 0.92);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    pointer-events: none;   /* ヒントの上でクリックしても、下の地図がクリックされるように */
-}
-
-
-/* ======================================================================
-   ヘッダー
-   ====================================================================== */
-.panel-header {
-    display: flex;
-    justify-content: space-between; /* ロゴは左端、バッジは右端へ */
-    align-items: center;            /* 縦方向の中央そろえ */
-    padding: 20px 24px;
-    border-bottom: 1px solid var(--line);
-}
-
-.brand {
-    display: flex;
-    align-items: center;
-    gap: 12px;              /* gap：flexの子要素同士の間隔 */
-}
-
-.brand-logo {
-    width: 36px;
-    height: 36px;
-    padding: 6px;
-    border-radius: 8px;
-    background-color: var(--ink);
-    fill: #fff;             /* fill：SVGの塗りつぶし色 */
-    stroke: #fff;           /* stroke：SVGの線の色 */
-}
-
-.brand-title {
-    font-size: 20px;
-    font-weight: 700;
-    line-height: 1.2;
-    letter-spacing: -0.01em; /* 見出しは字間を少しだけ詰めると締まって見える */
-}
-
-.brand-sub {
-    font-size: 14px;
-    color: var(--ink-3);
-}
-
-
-/* ----- ネットワーク状態バッジ ----- */
-.badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border: 1px solid var(--line);
-    border-radius: 999px;   /* 大きな値にすると、横長の丸（ピル型）になる */
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--ink-2);
-    white-space: nowrap;    /* 文字を折り返さない */
-    /* 【transition】値が変わる時に、パッと切り替えず「なめらかに」変化させる指定 */
-    transition: color 0.2s, border-color 0.2s;
-}
-
-.badge-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;     /* 50% で正円になる */
-}
-
-/* JSで class を付け替えることで、色を切り替える */
-.badge-online .badge-dot {
-    background-color: var(--online);
-}
-
-.badge-offline {
-    color: var(--offline);
-    border-color: #fed7aa;
-    background-color: #fff7ed;
-}
-
-.badge-offline .badge-dot {
-    background-color: var(--offline);
-}
-
-
-/* ======================================================================
-   ボタン
-   ====================================================================== */
-.actions {
-    display: flex;
-    gap: 12px;
-    padding: 20px 24px 0;
-}
-
-.btn {
-    /* button タグはブラウザ独自の見た目が付いているので、自分でリセットする */
-    font-family: inherit;   /* inherit = 親（body）のフォントを引き継ぐ */
-    flex: 1;                /* 2つのボタンを同じ幅で横いっぱいに */
-    height: 64px;           /* 大きめにして、押しやすく・目立つように */
-    padding: 0 20px;
-    border-radius: var(--radius);
-    border: 1px solid transparent;
-    cursor: pointer;        /* マウスを乗せると指マークになる */
-    display: flex;
-    justify-content: flex-start;
-    align-items: center;
-    gap: 14px;
-    text-align: left;
-    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
-}
-
-/* ボタンの文字：上に大きい英語、下に小さい日本語の説明 */
-.btn-text {
-    display: flex;
-    flex-direction: column;
-    line-height: 1.3;
-}
-
-.btn-label {
-    font-size: 18px;
-    font-weight: 700;
-}
-
-.btn-sub {
-    font-size: 14px;
-    font-weight: 400;
-    opacity: 0.7;           /* 少し薄くして、説明文だとわかるように */
-}
-
-.icon {
-    width: 22px;
-    height: 22px;
-    flex-shrink: 0;
-    fill: none;
-    stroke: currentColor;   /* currentColor = その要素の文字色と同じ色 */
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
-/* 黒いメインボタン */
-.btn-primary {
-    color: #fff;
-    background-color: var(--ink);
-}
-
-.btn-primary:hover {
-    background-color: #374151;
-}
-
-/* 白い枠線ボタン */
-.btn-secondary {
-    color: var(--ink);
-    background-color: var(--bg);
-    border-color: #d1d5db;  /* 白い背景でも境目がはっきり見える濃さのグレー */
-}
-
-.btn-secondary:hover {
-    color: var(--accent);
-    border-color: #fecdd3;
-    background-color: var(--accent-soft);
-}
-
-/* :focus-visible = キーボード操作でボタンを選んだ時の枠（使いやすさのための配慮） */
-.btn:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-}
-
-/* ----- Sync中（ローディング状態）：JSで is-loading クラスを付ける ----- */
-.btn:disabled {
-    cursor: wait;
-    opacity: 0.8;
-}
-
-.btn-primary.is-loading .icon-sync {
-    /* 下で定義した spin アニメーションを、0.9秒で1回転 × 無限(infinite)にくり返す */
-    animation: spin 0.9s linear infinite;
-}
-
-
-/* ======================================================================
-   統計（Points / Distance / Last saved）
-   ====================================================================== */
-.stats {
-    display: flex;
-    margin: 16px 24px 0;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-}
-
-.stat {
-    flex: 1;                /* 3つを同じ幅に */
-    padding: 12px 16px;
-}
-
-/* 2つ目以降の左側に区切り線（+ は「すぐ隣の要素」を指すセレクタ） */
-.stat + .stat {
-    border-left: 1px solid var(--line);
-}
-
-.stat-label {
-    font-size: 14px;
-    color: var(--ink-3);
-}
-
-.stat-num {
-    margin-top: 2px;
-    font-size: 24px;
-    font-weight: 600;
-    /* 数字の幅をそろえる（数字が変わってもガタガタ動かない） */
-    font-variant-numeric: tabular-nums;
-}
-
-.stat-num small {
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--ink-3);
-}
-
-
-/* ======================================================================
-   タイムライン
-   ====================================================================== */
-.timeline-wrap {
-    flex: 1;                /* パネルの残りの高さを全部使う */
-    min-height: 0;          /* flexの中でスクロールさせるための「おまじない」（無いと縮まずはみ出す） */
-    overflow-y: auto;       /* 縦にはみ出したらスクロールバーを出す */
-    scroll-behavior: smooth;/* スクロールをなめらかにする */
-    padding: 24px;
-    /* 中身を縦に並べる。記録が0件の時、案内(.empty-state)が残りの高さを全部埋められるようにするため */
-    display: flex;
-    flex-direction: column;
-}
-
-.section-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    margin-bottom: 16px;
-}
-
-.section-title {
-    font-size: 18px;
-    font-weight: 600;
-}
-
-.section-note {
-    font-size: 13px;
-    color: var(--ink-3);
-    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; /* 等幅フォント（コードっぽい表示） */
-}
-
-/* ----- タイムライン本体：左に縦線、その上に番号の丸が並ぶ ----- */
-.timeline {
-    position: relative;
-}
-
-/* 【::before（疑似要素）】HTMLに書かなくても、CSSだけで要素を1つ追加できる
-   ここでは、番号の丸をつなぐ「縦線」を描いている */
-.timeline::before {
-    content: "";
-    position: absolute;
-    top: 20px;
-    bottom: 20px;
-    left: 15px;
-    width: 2px;
-    background-color: var(--line);
-}
-
-.card {
-    position: relative;
-    display: flex;
-    align-items: flex-start;
-    gap: 16px;
-    padding: 8px 0;
-    cursor: pointer;
-}
-
-/* 追加されたばかりのカード（JSで is-new を付ける）だけ、少し下からふわっと出てくる */
-.card.is-new {
-    animation: fadeIn 0.25s ease-out;
-}
-
-/* 番号の丸 */
-.card-index {
-    flex-shrink: 0;         /* 幅が狭くても、この丸はつぶさない */
-    position: relative;     /* 縦線より手前に出すため */
-    z-index: 1;
-    width: 32px;
-    height: 32px;
-    margin-top: 10px;
-    border-radius: 50%;
-    border: 2px solid var(--line);
-    background-color: var(--bg);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--ink-2);
-    transition: border-color 0.15s, background-color 0.15s, color 0.15s;
-}
-
-/* 右側の白い箱 */
-.card-body {
-    flex: 1;
-    min-width: 0;
-    padding: 12px 16px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background-color: var(--bg);
-    transition: border-color 0.15s, background-color 0.15s;
-}
-
-.card:hover .card-body {
-    background-color: var(--bg-2);
-}
-
-/* JSで選択中のカードに is-active を付ける → アクセントカラーで強調 */
-.card.is-active .card-body {
-    border-color: var(--accent);
-}
-
-.card.is-active .card-index {
-    border-color: var(--accent);
-    background-color: var(--accent);
-    color: #fff;
-}
-
-.card-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 8px;
-}
-
-.card-title {
-    font-weight: 600;
-}
-
-.card-time {
-    font-size: 14px;
-    color: var(--ink-3);
-    font-variant-numeric: tabular-nums;
-}
-
-.card-coords {
-    margin-top: 4px;
-    font-size: 14px;
-    color: var(--ink-2);
-    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-}
-
-/* 前の地点からの移動情報（徒歩◯分・◯km） */
-.card-route {
-    margin-top: 8px;
-    padding-top: 8px;
-    border-top: 1px solid var(--line);
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--accent);
-}
-
-/* ルート未取得の時はグレーで控えめに */
-.card-route.is-pending {
-    color: var(--ink-3);
-    font-weight: 400;
-}
-
-
-/* ----- データが無い時の案内 ----- */
-.empty-state {
-    flex: 1;                /* タイムラインの残りの高さを全部使う → 下に大きな空白ができない */
-    display: flex;
-    flex-direction: column;
-    justify-content: center;  /* 中身を上下の真ん中に */
-    align-items: center;      /* 中身を左右の真ん中に */
-    text-align: center;
-    padding: 32px 24px;
-    border: 1px dashed #d1d5db;   /* dashed = 点線 */
-    border-radius: var(--radius);
-    background-color: var(--bg-2);
-}
-
-.empty-icon {
-    width: 40px;
-    height: 40px;
-    margin-bottom: 12px;
-    fill: none;
-    stroke: var(--ink-3);
-    stroke-width: 1.5;
-}
-
-.empty-title {
-    font-size: 20px;
-    font-weight: 700;
-    margin-bottom: 4px;
-}
-
-.empty-text {
-    font-size: 15px;
-    color: var(--ink-3);
-}
-
-/* ----- 使い方ガイド（3ステップ） ----- */
-.steps {
-    width: 100%;
-    max-width: 360px;
-    margin-top: 24px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    text-align: left;
-}
-
-.step {
-    display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    padding: 14px 16px;
-    background-color: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-}
-
-.step-num {
-    flex-shrink: 0;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    background-color: var(--ink);
-    color: #fff;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    font-size: 14px;
-    font-weight: 600;
-}
-
-.step-title {
-    font-weight: 600;
-}
-
-.step-text {
-    margin-top: 2px;
-    font-size: 14px;
-    color: var(--ink-2);
-    line-height: 1.6;
 }
 
 /* JSで hidden クラスを付けると非表示になる */
 .hidden {
-    display: none;
+    display: none !important;
 }
 
 
-/* ======================================================================
-   地図上のマーカー（Leafletの divIcon で使う自作ピン）
-   ====================================================================== */
+/* ===== ① オープニング（地球儀） ===== */
+.intro {
+    /* position: fixed + top/left/right/bottom: 0 で「画面全体」を覆う */
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2000;              /* 地図より手前に表示（数字が大きいほど手前） */
+    background-color: #0b1220;  /* 宇宙っぽい濃紺 */
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 16px;
+    cursor: pointer;
+    transition: opacity 0.8s;   /* 消える時にふわっと透明になる */
+}
+
+/* JSで fade を付けると透明になる */
+.intro.fade {
+    opacity: 0;
+}
+
+/* 地球儀：丸い箱の背景に世界地図を敷き、横に動かし続けて「自転」に見せる */
+.globe {
+    width: 280px;
+    height: 280px;
+    border-radius: 50%;         /* 正円にする */
+    background-color: #aad3df;  /* 地図が読み込まれるまでの海の色 */
+    /* OpenStreetMapの「世界全体が1枚に入った画像」を使う */
+    background-image: url("https://tile.openstreetmap.org/0/0/0.png");
+    background-size: auto 100%; /* 高さを丸の高さに合わせる */
+    background-repeat: repeat-x;/* 横方向にくり返し並べる（つなぎ目なく回るため） */
+    /* 内側の影で立体感（球体っぽさ）を出し、外側の影で大気の光を表現 */
+    box-shadow: inset -40px -20px 60px rgba(0, 0, 0, 0.6), 0 0 50px rgba(120, 170, 255, 0.35);
+    /* 下の rotate アニメーションを 30秒かけて、一定の速さ(linear)で、無限(infinite)にくり返す */
+    animation: rotate 30s linear infinite;
+}
+
+/* 【@keyframes】アニメーションの始まり(from)と終わり(to)を決める */
+/* 背景画像を 280px（＝画像1枚分）横にずらすと、ちょうど地球1周分になる */
+@keyframes rotate {
+    from { background-position: 0 0; }
+    to   { background-position: 280px 0; }
+}
+
+.intro-title {
+    font-size: 28px;
+    font-weight: bold;
+    margin-top: 16px;
+}
+
+.intro-text {
+    color: #9ca3af;
+}
+
+
+/* ===== ② 全画面の地図 ===== */
+#map {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+}
+
+/* Leafletの右下の著作権表示などを、下のコントローラーより上に出す */
+.leaflet-bottom {
+    bottom: 33vh;
+}
+
+/* 自作のピン（番号入りの丸） */
 .pin {
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
-    background-color: var(--ink);
+    background-color: #15803d;  /* アクセントカラー（緑） */
     border: 2px solid #fff;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+    color: #fff;
+    font-size: 13px;
+    font-weight: bold;
     display: flex;
     justify-content: center;
     align-items: center;
-    color: #fff;
-    font-family: var(--font);
-    font-size: 12px;
-    font-weight: 600;
-}
-
-/* 最新の地点（今いる場所）だけアクセントカラーにする */
-.pin.is-latest {
-    background-color: var(--accent);
-}
-
-/* Leafletのポップアップ（吹き出し）を、アプリのデザインに合わせる */
-.leaflet-popup-content-wrapper {
-    border-radius: 8px;
-    font-family: var(--font);
-}
-
-.leaflet-popup-content {
-    margin: 10px 14px;
-    font-size: 15px;
-    line-height: 1.5;
 }
 
 
-/* ======================================================================
-   トースト通知
-   ====================================================================== */
-.toast {
-    /* 【position: fixed】画面に対して位置を固定する（スクロールしても同じ場所に出る）
-       left:50% + translateX(-50%) で「横の真ん中」に配置するテクニック */
+/* ===== 共通：半透明パネル（後ろの地図が透けて見える） ===== */
+.controller,
+.schedule {
     position: fixed;
-    left: 50%;
-    bottom: 24px;
-    transform: translate(-50%, 16px);   /* 最初は少し下にずらして… */
-    opacity: 0;                         /* …透明にして隠しておく */
-    padding: 10px 16px;
-    background-color: var(--ink);
-    color: #fff;
-    font-size: 15px;
-    font-weight: 500;
-    border-radius: 8px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
-    /* z-index：重なり順。大きいほど手前。地図(Leaflet)より手前に出すため大きくする */
-    z-index: 9999;
-    pointer-events: none;               /* トーストがクリックの邪魔をしないように */
-    transition: transform 0.2s ease-out, opacity 0.2s ease-out;
-    white-space: nowrap;
+    z-index: 1000;              /* 地図より手前 */
+    /* rgba の最後の数字が透明度（0=透明 〜 1=不透明）。0.85 で少し透ける */
+    background-color: rgba(255, 255, 255, 0.85);
+    padding: 16px 20px;
 }
 
-/* JSで is-show を付けると、下からスッと出てくる */
-.toast.is-show {
-    transform: translate(-50%, 0);
+.panel-title {
+    font-size: 18px;
+    font-weight: bold;
+}
+
+.help,
+.empty,
+.schedule-total {
+    font-size: 14px;
+    color: #6b7280;
+}
+
+
+/* ===== ③ 右側：スケジュール ===== */
+.schedule {
+    top: 16px;
+    right: 16px;
+    bottom: calc(33vh + 16px);  /* calc：計算式。下のコントローラーに重ならない高さにする */
+    width: 340px;
+    border-radius: 12px;
+    border: 1px solid #e5e7eb;
+    overflow-y: auto;           /* 縦にはみ出したらスクロール */
+}
+
+.schedule-list {
+    margin: 16px 0;
+}
+
+/* スケジュールの1行（場所） */
+.stop {
+    padding: 10px 12px;
+    border-left: 3px solid #15803d;
+    background-color: rgba(255, 255, 255, 0.9);
+}
+
+.stop-time {
+    font-size: 13px;
+    color: #6b7280;
+}
+
+.stop-name {
+    font-weight: bold;
+}
+
+/* 場所と場所の間の「移動」の行 */
+.move {
+    padding: 6px 12px 6px 24px;
+    font-size: 14px;
+    color: #15803d;
+}
+
+
+/* ===== ④ 画面下部 1/3：コントローラー ===== */
+.controller {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 33vh;               /* vh = 画面の高さに対する%。33vh で約1/3 */
+    border-top: 1px solid #e5e7eb;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.controller-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+}
+
+.buttons {
+    display: flex;
+    gap: 8px;
+}
+
+/* タイムライン：カードを横に並べ、はみ出したら横スクロール */
+.timeline {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    flex: 1;                    /* コントローラーの残りの高さを使う */
+    padding-bottom: 8px;
+}
+
+.card {
+    flex-shrink: 0;             /* カードが縮まないようにする */
+    width: 210px;
+    padding: 12px;
+    background-color: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.card:hover {
+    border-color: #15803d;
+}
+
+.card-name {
+    font-weight: bold;
+}
+
+.card-time,
+.card-latlng {
+    font-size: 13px;
+    color: #6b7280;
+}
+
+
+/* ===== ボタン ===== */
+.btn {
+    font-size: 15px;
+    font-weight: bold;
+    padding: 12px 18px;
+    border-radius: 8px;
+    border: 1px solid #d1d5db;
+    background-color: #fff;
+    cursor: pointer;
+}
+
+.btn-main,
+.btn-share {
+    background-color: #15803d;
+    border-color: #15803d;
+    color: #fff;
+}
+
+.btn-share {
+    width: 100%;
+}
+
+.btn:hover {
+    opacity: 0.85;
+}
+
+
+/* ===== トースト（画面上部に出るお知らせ） ===== */
+.toast {
+    position: fixed;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);    /* 横の真ん中に置くテクニック */
+    z-index: 3000;
+    padding: 10px 16px;
+    border-radius: 8px;
+    background-color: #1f2937;
+    color: #fff;
+    font-size: 14px;
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;           /* クリックの邪魔をしない */
+}
+
+.toast.show {
     opacity: 1;
 }
 
 
-/* ======================================================================
-   【@keyframes（キーフレーム）とは？】
-   アニメーションの「始まり(from)」と「終わり(to)」の状態を定義するもの。
-   上の animation: 名前 時間; で呼び出して使う。
-   ====================================================================== */
-@keyframes fadeIn {
-    from {
-        opacity: 0;
-        transform: translateY(4px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-@keyframes spin {
-    to {
-        transform: rotate(360deg);
-    }
-}
-
-
-/* ======================================================================
-   レスポンシブ対応：画面幅が768px以下（スマホ・タブレット）の時
-   ====================================================================== */
+/* ===== スマホ（画面幅768px以下） ===== */
 @media screen and (max-width: 768px) {
-    .app {
-        flex-direction: column; /* 左右 → 上下 に並べ替える */
-        height: auto;
-        min-height: 100vh;
-        overflow: visible;
+    .controller-head {
+        flex-direction: column;
+        align-items: flex-start;
     }
 
-    .map-area {
-        flex: none;
-        height: 45vh;           /* 画面の上45%を地図に */
-    }
-
-    .panel {
-        width: 100%;
-        border-left: none;
-        border-top: 1px solid var(--line);
-    }
-
-    .panel-header,
-    .timeline-wrap {
-        padding-left: 16px;
-        padding-right: 16px;
-    }
-
-    .actions,
-    .stats {
-        margin-left: 16px;
-        margin-right: 16px;
-        padding-left: 0;
-        padding-right: 0;
-    }
-
-    .timeline-wrap {
-        overflow-y: visible;   /* スマホはページ全体をスクロールさせる */
+    .schedule {
+        left: 16px;
+        width: auto;
     }
 }
