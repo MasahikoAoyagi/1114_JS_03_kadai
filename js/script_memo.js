@@ -65,11 +65,10 @@ const toast = document.getElementById("toast");
 // maxBoundsViscosity: 1.0 → 後で範囲を決めた時に、範囲の端でピタッと止める設定
 const map = L.map("map", { maxBoundsViscosity: 1.0 }).setView([25, 135], 3);
 
-// 【CARTO Voyager】OpenStreetMap のデータを、Googleマップのように見やすい配色で描いた無料の地図（APIキー不要）
-//   {s} はサーバーの分散用（a,b,c,d）、{r} は高画質画面用の印（自動で入る）
-const voyagerMap = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-    attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-    subdomains: "abcd",
+// 【Esri World Street Map】地図会社Esriが公開している、Googleマップに近い見やすい地図（APIキー不要）
+//   日本語と英語の地名が両方のっていて、観光向き。※URLの順番が {z}/{y}/{x}（yとxが逆）なので注意
+const streetMap = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+    attribution: "Tiles &copy; Esri",
     maxZoom: 19
 }).addTo(map);
 
@@ -86,7 +85,7 @@ const osmMap = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
 });
 
 // 地図の切り替えボタン（右上）
-L.control.layers({ "観光マップ": voyagerMap, "地理院地図": gsiMap, "OpenStreetMap": osmMap }).addTo(map);
+L.control.layers({ "観光マップ": streetMap, "地理院地図": gsiMap, "OpenStreetMap": osmMap }).addTo(map);
 
 // 観光スポットを「色つきの丸＋名前ラベル」で常に表示する（地図を引いても場所がわかる）
 // 【L.divIcon】自分で書いたHTMLをマーカーにできる。丸と名前を1つのマーカーにまとめている
