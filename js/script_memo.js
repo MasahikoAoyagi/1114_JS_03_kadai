@@ -267,17 +267,32 @@ async function makeCourse() {
         order.push(rest.splice(nearest, 1)[0]);   // splice()：配列から1件取り出す
     }
 
-    // ② 区間ごとの移動（moves）を作る（9:00出発・各地で60分滞在）
-    let clock = 9 * 60;   // 時刻を「0時からの分」で数える（9:00 = 540分）
+    // ①' 見直し：「途中の i番目〜j番目 の順番を逆にしたら短くなる？」を全部の組み合わせで試し、
+    //      短くなるなら入れ替える。短くならなくなるまでくり返す（出発地は動かさない）
+    //      例）A→B→C→D で、B→C の順を逆にした A→C→B→D の方が短ければ、そちらにする
+    let improved = true;
+    while (improved) {
+        improved = false;
+        for (let i = 1; i < order.length - 1; i++) {
+            for (let j = i + 1; j < order.length; j++) {
+                const next = order[j + 1];   // j の次の場所（最後なら undefined）
+                const before = distance(order[i - 1], order[i]) + (next ? distance(order[j], next) : 0);
+                const after = distance(order[i - 1], order[j]) + (next ? distance(order[i], next) : 0);
+                if (after < before - 1) {
+                    const part = order.slice(i, j + 1).reverse();   // reverse()：配列の順番を逆にする
+                    for (let k = 0; k < part.length; k++) order[i + k] = part[k];
+                    improved = true;
+                }
+            }
+        }
+    }
+
+    // ② 区間ごとの移動（moves：移動手段・時間・距離）を作る
     const newCourse = [];
     for (let i = 0; i < order.length; i++) {
         let moves = [];   // 1つの区間に「車 → 登山」のように複数の移動が入ることがある
-        if (i > 0) {
-            moves = await makeMoves(order[i - 1], order[i]);
-            for (let j = 0; j < moves.length; j++) clock = clock + moves[j].minutes;
-        }
-        newCourse.push({ name: order[i].name, lat: order[i].lat, lng: order[i].lng, arrive: clock, moves: moves });
-        clock = clock + 60;   // 滞在時間
+        if (i > 0) moves = await makeMoves(order[i - 1], order[i]);
+        newCourse.push({ name: order[i].name, lat: order[i].lat, lng: order[i].lng, moves: moves });
     }
     course = newCourse;
 }
@@ -373,10 +388,8 @@ function render() {
     points.forEach(function (p) {
         const li = document.createElement("li");
         li.className = "card";
-        li.innerHTML = `
-            <p class="card-name">${p.name}</p>
-            <p class="card-time">${formatTime(p.timestamp)}</p>
-            <p class="card-latlng">${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}</p>`;
+        // 画面には名前だけ表示（時刻・緯度経度は localStorage のデータには保存されている）
+        li.textContent = p.name;
         li.addEventListener("click", function () { map.flyTo([p.lat, p.lng], 15); });
         timeline.appendChild(li);
     });
@@ -384,10 +397,12 @@ function render() {
     // --- スケジュール（右側） ---
     schedule.classList.toggle("hidden", course.length === 0);
     scheduleList.innerHTML = "";
-    let moveTotal = 0;
+    let moveTotal = 0;   // 総移動時間（分）
+    let kmTotal = 0;     // 総移動距離（km）
     course.forEach(function (c, i) {
         c.moves.forEach(function (m) {
             moveTotal = moveTotal + m.minutes;
+            kmTotal = kmTotal + Number(m.km);   // Number()：文字列 "2.5" を数値 2.5 に変換
             let cls = "";                                          // 車：緑（CSSの標準）
             if (m.mode === "徒歩") cls = "walk";                    // 徒歩：青
             if (m.mode === "登山" || m.mode === "下山") cls = "hike";  // 登山：茶色
@@ -396,13 +411,10 @@ function render() {
                     ${m.note ? `<span class="move-note">${m.note}</span>` : ""}
                 </li>`;
         });
-        scheduleList.innerHTML += `
-            <li class="stop">
-                <p class="stop-time">${formatClock(c.arrive)} 着 ・ 滞在60分</p>
-                <p class="stop-name">${i + 1}. ${c.name}</p>
-            </li>`;
+        scheduleList.innerHTML += `<li class="stop"><span class="stop-num">${i + 1}</span>${c.name}</li>`;
     });
-    scheduleTotal.textContent = `${course.length}か所 ・ 移動 合計 約${formatDuration(moveTotal)}`;
+    scheduleTotal.innerHTML = `${course.length}か所をめぐる最短ルート<br>
+        <strong>総移動距離 ${kmTotal.toFixed(1)}km ・ 総移動時間 約${formatDuration(moveTotal)}</strong>`;
 }
 
 // 分 → 「◯時間◯分」の形にする（例：300 → "5時間"、95 → "1時間35分"、40 → "40分"）
@@ -414,20 +426,7 @@ function formatDuration(minutes) {
 }
 
 
-// ----- 時刻の表示形式・お知らせ -----
-// タイムスタンプ → "HH:MM:SS"（padStart(2, "0")：2桁になるよう先頭に0を足す）
-function formatTime(timestamp) {
-    const d = new Date(timestamp);
-    return String(d.getHours()).padStart(2, "0") + ":" +
-        String(d.getMinutes()).padStart(2, "0") + ":" +
-        String(d.getSeconds()).padStart(2, "0");
-}
-
-// 0時からの分 → "HH:MM"（例：570 → "09:30"）
-function formatClock(minutes) {
-    return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
-}
-
+// ----- 画面上部に3秒だけお知らせを出す -----
 function showToast(message) {
     toast.textContent = message;
     toast.classList.add("show");

@@ -184,20 +184,33 @@ body {
     margin: 16px 0;
 }
 
+.schedule-total strong {
+    color: #1f2937;
+}
+
 /* スケジュールの1行（場所） */
 .stop {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     padding: 10px 12px;
-    border-left: 3px solid #15803d;
+    border-radius: 8px;
     background-color: rgba(255, 255, 255, 0.9);
-}
-
-.stop-time {
-    font-size: 13px;
-    color: #6b7280;
-}
-
-.stop-name {
     font-weight: bold;
+}
+
+/* 順番の数字（地図のピンと同じ緑の丸） */
+.stop-num {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background-color: #15803d;
+    color: #fff;
+    font-size: 13px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
 }
 
 /* 場所と場所の間の「移動」の行 */
@@ -251,33 +264,25 @@ body {
 .timeline {
     display: flex;
     gap: 12px;
-    overflow-x: auto;
+    flex-wrap: wrap;            /* 入りきらない時は次の行へ折り返す */
+    align-content: flex-start;  /* 折り返した行を上に詰める */
+    overflow-y: auto;           /* 縦にはみ出したらスクロール */
     flex: 1;                    /* コントローラーの残りの高さを使う */
-    padding-bottom: 8px;
 }
 
+/* 目的地のカード（場所の名前だけ） */
 .card {
-    flex-shrink: 0;             /* カードが縮まないようにする */
-    width: 210px;
-    padding: 12px;
+    padding: 8px 16px;
     background-color: #fff;
-    border: 1px solid #e5e7eb;
-    border-radius: 10px;
+    border: 1px solid #d1d5db;
+    border-radius: 999px;       /* 大きな値で、横長の丸（ピル型）にする */
+    font-weight: bold;
     cursor: pointer;
 }
 
 .card:hover {
     border-color: #15803d;
-}
-
-.card-name {
-    font-weight: bold;
-}
-
-.card-time,
-.card-latlng {
-    font-size: 13px;
-    color: #6b7280;
+    color: #15803d;
 }
 
 
