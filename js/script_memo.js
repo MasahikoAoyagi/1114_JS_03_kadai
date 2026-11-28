@@ -8,27 +8,34 @@
 const STORAGE_KEY = "travelPoints";   // 【localStorage】目的地リストを保存するキー
 const COURSE_KEY = "travelCourse";    // 【localStorage】作成したコースを保存するキー
 
-const YAKUSHIMA_CENTER = [30.345, 130.53];                    // 屋久島の中心 [緯度, 経度]
-const YAKUSHIMA_BOUNDS = [[30.20, 130.33], [30.50, 130.73]];  // 屋久島を囲む四角 [[南西], [北東]]
+// 屋久島だけを囲む四角 [[南西], [北東]]。これより外（種子島など）は表示しない
+const YAKUSHIMA_BOUNDS = [[30.21, 130.36], [30.47, 130.69]];
 
-// 屋久島の主な名所（地図上に灰色の丸で表示。名前を調べられなかった時の予備にも使う）
+// 屋久島の主な観光スポット（座標は OpenStreetMap のデータより）
+// type：種類（丸の色分けに使う） / dir：名前ラベルを丸のどちら側に出すか（重なり防止）
 const SPOTS = [
-    { name: "屋久島空港", lat: 30.3856, lng: 130.6590 },
-    { name: "宮之浦港", lat: 30.4277, lng: 130.5703 },
-    { name: "安房港", lat: 30.3109, lng: 130.6538 },
-    { name: "屋久島大社", lat: 30.4153, lng: 130.5903 },
-    { name: "白谷雲水峡", lat: 30.3766, lng: 130.5891 },
-    { name: "縄文杉", lat: 30.3586, lng: 130.5317 },
-    { name: "宮之浦岳", lat: 30.3358, lng: 130.5047 },
-    { name: "ヤクスギランド", lat: 30.3043, lng: 130.5786 },
-    { name: "紀元杉", lat: 30.3123, lng: 130.5528 },
-    { name: "千尋の滝", lat: 30.2557, lng: 130.5813 },
-    { name: "平内海中温泉", lat: 30.2390, lng: 130.5543 },
-    { name: "大川の滝", lat: 30.2733, lng: 130.4285 },
-    { name: "西部林道", lat: 30.3315, lng: 130.3940 },
-    { name: "永田いなか浜", lat: 30.4026, lng: 130.4342 },
-    { name: "屋久島灯台", lat: 30.4370, lng: 130.4180 }
+    { name: "屋久島空港", lat: 30.3875, lng: 130.6568, type: "access", dir: "right" },
+    { name: "宮之浦港", lat: 30.4327, lng: 130.5714, type: "access", dir: "top" },
+    { name: "安房港", lat: 30.3145, lng: 130.6592, type: "access", dir: "right" },
+    { name: "屋久島大社", lat: 30.4153, lng: 130.5903, type: "shrine", dir: "right" },
+    { name: "白谷雲水峡", lat: 30.3806, lng: 130.5750, type: "nature", dir: "right" },
+    { name: "縄文杉", lat: 30.3610, lng: 130.5319, type: "nature", dir: "top" },
+    { name: "宮之浦岳", lat: 30.3361, lng: 130.5042, type: "nature", dir: "left" },
+    { name: "ヤクスギランド", lat: 30.3048, lng: 130.5754, type: "nature", dir: "right" },
+    { name: "紀元杉", lat: 30.3027, lng: 130.5446, type: "nature", dir: "left" },
+    { name: "千尋の滝", lat: 30.2626, lng: 130.5819, type: "nature", dir: "right" },
+    { name: "モッチョム岳", lat: 30.2567, lng: 130.5642, type: "nature", dir: "left" },
+    { name: "尾之間温泉", lat: 30.2404, lng: 130.5487, type: "onsen", dir: "bottom" },
+    { name: "平内海中温泉", lat: 30.2310, lng: 130.4839, type: "onsen", dir: "bottom" },
+    { name: "大川の滝", lat: 30.2996, lng: 130.4135, type: "nature", dir: "right" },
+    { name: "屋久島灯台", lat: 30.3921, lng: 130.3800, type: "nature", dir: "right" },
+    { name: "永田いなか浜", lat: 30.4096, lng: 130.4354, type: "nature", dir: "top" },
+    { name: "志戸子ガジュマル園", lat: 30.4483, lng: 130.5204, type: "nature", dir: "top" },
+    { name: "屋久杉自然館", lat: 30.3091, lng: 130.6329, type: "nature", dir: "bottom" }
 ];
+
+// 種類ごとの丸の色（自然＝緑、温泉＝オレンジ、神社＝赤、交通＝グレー）
+const TYPE_COLORS = { nature: "#16a34a", onsen: "#ea580c", shrine: "#dc2626", access: "#4b5563" };
 
 
 // ----- 2. 状態（アプリが今持っているデータ） -----
@@ -54,28 +61,49 @@ const toast = document.getElementById("toast");
 
 
 // ----- 4. 地図の準備（Leaflet） -----
-const map = L.map("map").setView([25, 135], 3);   // 最初は世界全体（地球儀の後ろに隠れている）
+// 最初は世界全体（地球儀の後ろに隠れている）
+// maxBoundsViscosity: 1.0 → 後で範囲を決めた時に、範囲の端でピタッと止める設定
+const map = L.map("map", { maxBoundsViscosity: 1.0 }).setView([25, 135], 3);
 
-// 【地理院タイル】国土地理院が無料で公開している日本の地図。APIキー不要で、日本の地名・道が詳しい
+// 【CARTO Voyager】OpenStreetMap のデータを、Googleマップのように見やすい配色で描いた無料の地図（APIキー不要）
+//   {s} はサーバーの分散用（a,b,c,d）、{r} は高画質画面用の印（自動で入る）
+const voyagerMap = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+    attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+    subdomains: "abcd",
+    maxZoom: 19
+}).addTo(map);
+
+// 【地理院タイル】国土地理院の地図。登山道や地名が詳しい
 const gsiMap = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
     attribution: "<a href='https://maps.gsi.go.jp/development/ichiran.html'>地理院タイル</a>",
     maxZoom: 18
-}).addTo(map);
+});
 
-// 【OpenStreetMap】世界中の人が作っているオープンな地図。右上のボタンで切り替えられる
+// 【OpenStreetMap】世界中の人が作っているオープンな地図
 const osmMap = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     attribution: "&copy; OpenStreetMap contributors",
     maxZoom: 19
 });
 
 // 地図の切り替えボタン（右上）
-L.control.layers({ "地理院地図": gsiMap, "OpenStreetMap": osmMap }).addTo(map);
+L.control.layers({ "観光マップ": voyagerMap, "地理院地図": gsiMap, "OpenStreetMap": osmMap }).addTo(map);
 
-// 名所を灰色の小さな丸で表示。マウスを乗せると名前が出る
+// 観光スポットを「色つきの丸＋名前ラベル」で常に表示する（地図を引いても場所がわかる）
+// 【L.divIcon】自分で書いたHTMLをマーカーにできる。丸と名前を1つのマーカーにまとめている
 for (let i = 0; i < SPOTS.length; i++) {
-    L.circleMarker([SPOTS[i].lat, SPOTS[i].lng], {
-        radius: 6, color: "#6b7280", weight: 2, fillColor: "#fff", fillOpacity: 1
-    }).bindTooltip(SPOTS[i].name).addTo(map);
+    const spot = SPOTS[i];
+    const icon = L.divIcon({
+        className: "spot " + spot.dir,   // dir（right/left/top/bottom）で名前の位置をCSSで変える
+        html: `<span class="spot-dot" style="background-color: ${TYPE_COLORS[spot.type]}"></span>
+               <span class="spot-name">${spot.name}</span>`,
+        iconSize: [14, 14]                // 丸の大きさ。丸の中心がスポットの位置になる
+    });
+
+    // 丸か名前をクリック → そのスポットを目的地に追加
+    // （マーカーのクリックは、下の地図のクリックとしては数えられないので二重にならない）
+    L.marker([spot.lat, spot.lng], { icon: icon }).addTo(map).on("click", function () {
+        addPoint(L.latLng(spot.lat, spot.lng));
+    });
 }
 
 
@@ -120,12 +148,35 @@ function addPoint(latlng) {
         timestamp: now,
         name: "Point " + (points.length + 1)   // まずは仮の名前
     };
+
+    // 観光スポットの近く（300m以内）をクリックしたら、そのスポットとして記録する
+    const spot = findSpot(latlng, 300);
+    if (spot !== null) {
+        point.lat = spot.lat;
+        point.lng = spot.lng;
+        point.name = spot.name;
+    }
+
     points.push(point);
     course = [];   // 目的地が変わったので、作ったコースはいったんリセット
     save();        // 【localStorage】変更したら、すぐ保存！
     render();
 
-    findPlaceName(point);   // 本当の名前を調べて、わかったら書き換える
+    // スポット以外の場所なら、本当の名前を調べて、わかったら書き換える
+    if (spot === null) findPlaceName(point);
+}
+
+// クリックした場所から maxMeters 以内で一番近いスポットを返す（無ければ null）
+function findSpot(latlng, maxMeters) {
+    let best = null;
+    for (let i = 0; i < SPOTS.length; i++) {
+        const d = map.distance(latlng, [SPOTS[i].lat, SPOTS[i].lng]);   // 2点間の距離(m)
+        if (d < maxMeters) {
+            best = SPOTS[i];
+            maxMeters = d;   // もっと近いスポットがあれば、そちらを選ぶため
+        }
+    }
+    return best;
 }
 
 // 【API とは？】他のサービスの機能を、URLにアクセスするだけで使わせてもらう仕組み。
@@ -146,13 +197,10 @@ async function findPlaceName(point) {
         console.warn("名前を調べられませんでした（オフライン等）", error);
     }
 
-    // 見つからなければ、近く（500m以内）の名所の名前を使う
+    // 見つからなければ、近く（1km以内）の観光スポットの名前を「〇〇付近」として使う
     if (name === "") {
-        for (let i = 0; i < SPOTS.length; i++) {
-            if (map.distance([point.lat, point.lng], [SPOTS[i].lat, SPOTS[i].lng]) < 500) {
-                name = SPOTS[i].name;
-            }
-        }
+        const spot = findSpot(point, 1000);
+        if (spot !== null) name = spot.name + " 付近";
     }
 
     if (name !== "") {
@@ -242,7 +290,8 @@ function render() {
     markers = [];
     for (let i = 0; i < list.length; i++) {
         const icon = L.divIcon({ className: "", html: `<div class="pin">${i + 1}</div>`, iconSize: [28, 28] });
-        markers.push(L.marker([list[i].lat, list[i].lng], { icon: icon }).bindPopup(list[i].name).addTo(map));
+        // zIndexOffset：数字を大きくすると手前に表示される（観光スポットのラベルより前に出す）
+        markers.push(L.marker([list[i].lat, list[i].lng], { icon: icon, zIndexOffset: 1000 }).bindPopup(list[i].name).addTo(map));
     }
 
     // --- 線（選択中は灰色の点線の直線、完了後は実際の道に沿った線：徒歩は青、車は緑） ---
@@ -322,10 +371,15 @@ function showToast(message) {
 intro.addEventListener("click", function () {
     intro.classList.add("fade");
     setTimeout(function () { intro.classList.add("hidden"); }, 800);
-    map.flyTo(YAKUSHIMA_CENTER, 11, { duration: 3 });   // 3秒かけて飛んでいく
-    map.once("moveend", function () {                    // 到着したら、屋久島の外へ出られなくする
-        map.setMaxBounds(YAKUSHIMA_BOUNDS);
-        map.setMinZoom(10);
+    // 3秒かけて、屋久島全体が見える位置へ飛ぶ
+    // paddingBottomRight：下のコントローラー（画面の1/3）に島が隠れないよう、下側に余白をとる
+    map.flyToBounds(YAKUSHIMA_BOUNDS, { duration: 3, paddingBottomRight: [0, window.innerHeight / 3] });
+    map.once("moveend", function () {
+        // 到着したら、屋久島の外へは動かせない（maxBounds）＆
+        // 今の「屋久島全体が入る大きさ」より引いて見られない（minZoom）ようにする → 種子島は見えない
+        // getBounds()：今画面に見えている範囲。これをそのまま「動ける範囲」にする
+        map.setMaxBounds(map.getBounds());
+        map.setMinZoom(map.getZoom());
     });
 });
 

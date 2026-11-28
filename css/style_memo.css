@@ -96,6 +96,39 @@ body {
     bottom: 33vh;
 }
 
+/* ----- 観光スポット（色つきの丸 ＋ 名前ラベル） ----- */
+.spot-dot {
+    display: block;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+/* 名前ラベル。position: absolute で、丸の上下左右の好きな位置に置く */
+.spot-name {
+    position: absolute;
+    white-space: nowrap;    /* 名前を折り返さない */
+    background-color: rgba(255, 255, 255, 0.9);
+    border-radius: 4px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    padding: 1px 6px;
+    font-size: 12px;
+    font-weight: bold;
+    color: #1f2937;
+}
+
+.spot.right .spot-name  { left: 18px; top: -3px; }
+.spot.left .spot-name   { right: 18px; top: -3px; }
+.spot.top .spot-name    { bottom: 18px; left: 50%; transform: translateX(-50%); }
+.spot.bottom .spot-name { top: 18px; left: 50%; transform: translateX(-50%); }
+
+.spot:hover .spot-name {
+    background-color: #fff;
+    color: #15803d;
+}
+
 /* 自作のピン（番号入りの丸） */
 .pin {
     width: 28px;
