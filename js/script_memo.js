@@ -13,18 +13,32 @@ const YAKUSHIMA_BOUNDS = [[30.21, 130.36], [30.47, 130.69]];
 
 // 屋久島の主な観光スポット（座標は OpenStreetMap のデータより）
 // type：種類（丸の色分けに使う） / dir：名前ラベルを丸のどちら側に出すか（重なり防止）
+// trail：車では行けず、登山口から歩いて登る場所だけに付ける情報
+//   （登山口の名前と位置・片道の登山時間(分)と距離(km)。時間は一般的なガイドの目安）
 const SPOTS = [
     { name: "屋久島空港", lat: 30.3875, lng: 130.6568, type: "access", dir: "right" },
     { name: "宮之浦港", lat: 30.4327, lng: 130.5714, type: "access", dir: "top" },
     { name: "安房港", lat: 30.3145, lng: 130.6592, type: "access", dir: "right" },
     { name: "屋久島大社", lat: 30.4153, lng: 130.5903, type: "shrine", dir: "right" },
     { name: "白谷雲水峡", lat: 30.3806, lng: 130.5750, type: "nature", dir: "right" },
-    { name: "縄文杉", lat: 30.3610, lng: 130.5319, type: "nature", dir: "top" },
-    { name: "宮之浦岳", lat: 30.3361, lng: 130.5042, type: "nature", dir: "left" },
+    {
+        name: "縄文杉", lat: 30.3610, lng: 130.5319, type: "nature", dir: "top",
+        trail: {
+            name: "荒川登山口", lat: 30.3399, lng: 130.5952, minutes: 300, km: 11,
+            note: "3〜11月はマイカー規制。屋久杉自然館から登山バスで荒川登山口へ"
+        }
+    },
+    {
+        name: "宮之浦岳", lat: 30.3361, lng: 130.5042, type: "nature", dir: "left",
+        trail: { name: "淀川登山口", lat: 30.3005, lng: 130.5320, minutes: 270, km: 8 }
+    },
     { name: "ヤクスギランド", lat: 30.3048, lng: 130.5754, type: "nature", dir: "right" },
     { name: "紀元杉", lat: 30.3027, lng: 130.5446, type: "nature", dir: "left" },
     { name: "千尋の滝", lat: 30.2626, lng: 130.5819, type: "nature", dir: "right" },
-    { name: "モッチョム岳", lat: 30.2567, lng: 130.5642, type: "nature", dir: "left" },
+    {
+        name: "モッチョム岳", lat: 30.2567, lng: 130.5642, type: "nature", dir: "left",
+        trail: { name: "モッチョム岳登山口", lat: 30.2576, lng: 130.5817, minutes: 180, km: 3 }
+    },
     { name: "尾之間温泉", lat: 30.2404, lng: 130.5487, type: "onsen", dir: "bottom" },
     { name: "平内海中温泉", lat: 30.2310, lng: 130.4839, type: "onsen", dir: "bottom" },
     { name: "大川の滝", lat: 30.2996, lng: 130.4135, type: "nature", dir: "right" },
@@ -253,28 +267,69 @@ async function makeCourse() {
         order.push(rest.splice(nearest, 1)[0]);   // splice()：配列から1件取り出す
     }
 
-    // ② 区間ごとに移動手段を決めて、実際の道のルートを取得（9:00出発・各地で60分滞在）
+    // ② 区間ごとの移動（moves）を作る（9:00出発・各地で60分滞在）
     let clock = 9 * 60;   // 時刻を「0時からの分」で数える（9:00 = 540分）
     const newCourse = [];
     for (let i = 0; i < order.length; i++) {
-        let move = null;
+        let moves = [];   // 1つの区間に「車 → 登山」のように複数の移動が入ることがある
         if (i > 0) {
-            const a = order[i - 1];
-            const b = order[i];
-            const mode = distance(a, b) < 1500 ? "徒歩" : "車";   // 1.5km未満は徒歩、それ以上は車
-            move = await fetchRoute(a, b, mode);
-            if (move === null) {
-                // 取得できなかった時は、直線距離から目安を計算（線は直線のまま）
-                const km = distance(a, b) / 1000 * 1.3;
-                move = { path: null, km: km.toFixed(1), minutes: Math.round(km / (mode === "徒歩" ? 4 : 30) * 60) };
-            }
-            move.mode = mode;
-            clock = clock + move.minutes;
+            moves = await makeMoves(order[i - 1], order[i]);
+            for (let j = 0; j < moves.length; j++) clock = clock + moves[j].minutes;
         }
-        newCourse.push({ name: order[i].name, lat: order[i].lat, lng: order[i].lng, arrive: clock, move: move });
+        newCourse.push({ name: order[i].name, lat: order[i].lat, lng: order[i].lng, arrive: clock, moves: moves });
         clock = clock + 60;   // 滞在時間
     }
     course = newCourse;
+}
+
+// その場所が「登山が必要なスポット」なら、登山口の情報（trail）を返す。違えば null
+function getTrail(point) {
+    for (let i = 0; i < SPOTS.length; i++) {
+        if (SPOTS[i].name === point.name && SPOTS[i].trail) return SPOTS[i].trail;
+    }
+    return null;
+}
+
+// a から b への移動を作る
+//   例）縄文杉 → 白谷雲水峡 なら「下山（縄文杉→荒川登山口）→ 車（荒川登山口→白谷雲水峡）」
+async function makeMoves(a, b) {
+    const moves = [];
+    const trailA = getTrail(a);
+    const trailB = getTrail(b);
+
+    // ① 出発地が山の上なら、まず登山口まで歩いて下りる（下りは登りの9割の時間）
+    let from = a;
+    if (trailA) {
+        moves.push(hikeMove("下山", trailA, Math.round(trailA.minutes * 0.9), [[a.lat, a.lng], [trailA.lat, trailA.lng]]));
+        from = trailA;
+    }
+
+    // ② 道路での移動（目的地が山なら、その登山口まで）
+    const to = trailB ? trailB : b;
+    if (distance(from, to) > 50) {
+        const mode = distance(from, to) < 1500 ? "徒歩" : "車";   // 1.5km未満は徒歩、それ以上は車
+        let move = await fetchRoute(from, to, mode);
+        if (move === null) {
+            // 取得できなかった時は、直線距離から目安を計算（線は直線のまま）
+            const km = distance(from, to) / 1000 * 1.3;
+            move = { path: null, km: km.toFixed(1), minutes: Math.round(km / (mode === "徒歩" ? 4 : 30) * 60) };
+        }
+        move.mode = mode;
+        move.goal = trailB ? trailB.name + "まで" : "";
+        move.note = trailB && trailB.note ? trailB.note : "";
+        moves.push(move);
+    }
+
+    // ③ 目的地が山なら、登山口から歩いて登る
+    if (trailB) {
+        moves.push(hikeMove("登山", trailB, trailB.minutes, [[trailB.lat, trailB.lng], [b.lat, b.lng]]));
+    }
+    return moves;
+}
+
+// 登山・下山の移動データを作る（登山道は道路データに無いことが多いので、線は登山口と山を結ぶ点線にする）
+function hikeMove(mode, trail, minutes, path) {
+    return { mode: mode, minutes: minutes, km: trail.km, path: path, goal: "", note: "" };
 }
 
 
@@ -293,18 +348,22 @@ function render() {
         markers.push(L.marker([list[i].lat, list[i].lng], { icon: icon, zIndexOffset: 1000 }).bindPopup(list[i].name).addTo(map));
     }
 
-    // --- 線（選択中は灰色の点線の直線、完了後は実際の道に沿った線：徒歩は青、車は緑） ---
+    // --- 線（選択中は灰色の点線の直線。完了後は 車＝緑・徒歩＝青・登山/下山＝茶色の点線） ---
     for (let i = 0; i < routeLines.length; i++) map.removeLayer(routeLines[i]);
     routeLines = [];
     for (let i = 1; i < list.length; i++) {
-        const move = list[i].move;
-        let path = [[list[i - 1].lat, list[i - 1].lng], [list[i].lat, list[i].lng]];
-        let style = { color: "#6b7280", weight: 3, dashArray: "6 8" };
-        if (move) {
-            if (move.path) path = move.path;
-            style = { color: move.mode === "徒歩" ? "#2563eb" : "#15803d", weight: 5 };
+        const straight = [[list[i - 1].lat, list[i - 1].lng], [list[i].lat, list[i].lng]];
+        if (!list[i].moves) {
+            routeLines.push(L.polyline(straight, { color: "#6b7280", weight: 3, dashArray: "6 8" }).addTo(map));
+            continue;
         }
-        routeLines.push(L.polyline(path, style).addTo(map));
+        for (let j = 0; j < list[i].moves.length; j++) {
+            const m = list[i].moves[j];
+            let style = { color: "#15803d", weight: 5 };
+            if (m.mode === "徒歩") style = { color: "#2563eb", weight: 5 };
+            if (m.mode === "登山" || m.mode === "下山") style = { color: "#92400e", weight: 4, dashArray: "2 8" };
+            routeLines.push(L.polyline(m.path ? m.path : straight, style).addTo(map));
+        }
     }
 
     // --- タイムライン（下のコントローラー） ---
@@ -327,17 +386,31 @@ function render() {
     scheduleList.innerHTML = "";
     let moveTotal = 0;
     course.forEach(function (c, i) {
-        if (c.move) {
-            moveTotal = moveTotal + c.move.minutes;
-            scheduleList.innerHTML += `<li class="move ${c.move.mode === "徒歩" ? "walk" : ""}">↓ ${c.move.mode} 約${c.move.minutes}分（${c.move.km}km）</li>`;
-        }
+        c.moves.forEach(function (m) {
+            moveTotal = moveTotal + m.minutes;
+            let cls = "";                                          // 車：緑（CSSの標準）
+            if (m.mode === "徒歩") cls = "walk";                    // 徒歩：青
+            if (m.mode === "登山" || m.mode === "下山") cls = "hike";  // 登山：茶色
+            scheduleList.innerHTML += `
+                <li class="move ${cls}">↓ ${m.mode} 約${formatDuration(m.minutes)}（${m.km}km）${m.goal}
+                    ${m.note ? `<span class="move-note">${m.note}</span>` : ""}
+                </li>`;
+        });
         scheduleList.innerHTML += `
             <li class="stop">
                 <p class="stop-time">${formatClock(c.arrive)} 着 ・ 滞在60分</p>
                 <p class="stop-name">${i + 1}. ${c.name}</p>
             </li>`;
     });
-    scheduleTotal.textContent = `${course.length}か所 ・ 移動 合計 約${moveTotal}分`;
+    scheduleTotal.textContent = `${course.length}か所 ・ 移動 合計 約${formatDuration(moveTotal)}`;
+}
+
+// 分 → 「◯時間◯分」の形にする（例：300 → "5時間"、95 → "1時間35分"、40 → "40分"）
+function formatDuration(minutes) {
+    if (minutes < 60) return minutes + "分";
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return m === 0 ? h + "時間" : h + "時間" + m + "分";
 }
 
 
@@ -438,6 +511,8 @@ course = load(COURSE_KEY);
 const area = L.latLngBounds(YAKUSHIMA_BOUNDS);
 points = points.filter(function (p) { return area.contains([p.lat, p.lng]); });
 course = course.filter(function (c) { return area.contains([c.lat, c.lng]); });
+// 前のバージョンで保存した形式のコース（moves が無い）は使わない
+if (course.length > 0 && course[0].moves === undefined) course = [];
 render();
 if (points.length > 0) {
     showToast(`localStorageから ${points.length} 件の目的地を復元しました`);
